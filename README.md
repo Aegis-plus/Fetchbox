@@ -1,0 +1,127 @@
+# Fetchbox
+
+REST API untuk download video & audio, dibangun di atas [yt-dlp](https://github.com/yt-dlp/yt-dlp) + [spotDL](https://github.com/spotDL/spotify-downloader) (FastAPI). Dokumentasi interaktif (Swagger) tersedia di `http://SERVER:8000/docs`.
+
+## Jalankan
+
+**Docker (disarankan, ffmpeg sudah termasuk):**
+```bash
+# edit API_KEY di docker-compose.yml dulu
+docker compose up -d --build
+```
+
+**Tanpa Docker** (butuh Python 3.10+ dan ffmpeg):
+```bash
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+API_KEY=rahasia .venv/bin/uvicorn app:app --host 0.0.0.0 --port 8000
+```
+
+## Konfigurasi (env)
+
+| Variabel | Default | Keterangan |
+|---|---|---|
+| `API_KEY` | kosong (tanpa auth) | Kirim via header `X-API-Key` atau `?api_key=` |
+| `DOWNLOAD_DIR` | `./downloads` | Folder hasil download |
+| `MAX_WORKERS` | `2` | Jumlah download paralel |
+| `FILE_TTL_HOURS` | `6` | File & job dihapus otomatis setelah ini |
+| `COOKIES_FILE` | – | Path `cookies.txt` (untuk video login/age-restricted, atau saat YouTube minta "sign in to confirm you're not a bot") |
+| `PROXY` | – | Proxy untuk yt-dlp |
+| `ALLOW_GENERIC` | `false` | `true` = izinkan URL apa pun (rawan SSRF, hati-hati) |
+| `SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET` | – | Opsional. Kredensial dari developer.spotify.com agar spotDL memakai API resmi (lebih stabil, tidak gampang kena rate limit) |
+| `SPOTDL_TIMEOUT` | `3600` | Batas waktu satu job spotDL (detik) |
+
+## Endpoint
+
+| Method | Path | Fungsi | Setara CLI |
+|---|---|---|---|
+| GET | `/health` | Cek status & versi yt-dlp | `yt-dlp --version` |
+| GET | `/info?url=` | Metadata (judul, durasi, format, entri playlist). `&full=true` untuk JSON lengkap | `yt-dlp -J` |
+| GET | `/formats?url=` | Daftar format | `yt-dlp -F` |
+| GET | `/direct?url=&format=b` | URL media langsung | `yt-dlp -g` |
+| POST | `/downloads` | Mulai download (background) | `yt-dlp ...` |
+| GET | `/downloads` | Daftar job | |
+| GET | `/downloads/{id}` | Status & progres job | |
+| GET | `/downloads/{id}/file` | Ambil file hasil (file pertama) | |
+| GET | `/downloads/{id}/files/{nama}` | Ambil file tertentu | |
+| GET | `/downloads/{id}/zip` | Semua file job dalam satu ZIP (playlist/album) | |
+| DELETE | `/downloads/{id}` | Hapus job & file (menghentikan job yang sedang jalan) | |
+| GET | `/spotify/info?url=` | Metadata track/album/playlist Spotify | `spotdl save` |
+| POST | `/spotify/downloads` | Download via spotDL | `spotdl download` |
+
+Body `POST /downloads`:
+```json
+{
+  "url": "https://youtu.be/...",
+  "format": "best[height<=720]",
+  "audio_only": false,
+  "audio_format": "mp3",
+  "audio_quality": "192",
+  "merge_format": "mp4",
+  "playlist": false,
+  "subtitles": ["id", "en"]
+}
+```
+Semua field kecuali `url` opsional.
+
+## spotDL (Spotify)
+
+> **Cara kerjanya:** spotDL **tidak** mengunduh audio dari Spotify (audio Spotify dilindungi DRM).
+> Ia membaca metadata dari Spotify (judul, artis, album, cover), mencari lagu yang cocok di
+> YouTube Music/YouTube, lalu mengunduhnya lewat yt-dlp dan menempelkan metadata tersebut.
+> Jadi kualitas audio mengikuti sumber YouTube, dan kadang lagu yang ditemukan bisa salah.
+>
+> Mengunduh musik berhak cipta tanpa izin bisa melanggar hukum dan ketentuan layanan
+> Spotify/YouTube. Pemakaian sepenuhnya tanggung jawab pengguna.
+
+Body `POST /spotify/downloads`:
+```json
+{
+  "url": "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT",
+  "format": "mp3",
+  "bitrate": "auto",
+  "lyrics": false
+}
+```
+- `url`: link `open.spotify.com` jenis `track`, `album`, `playlist`, atau `artist`
+- `format`: `mp3`, `flac`, `ogg`, `opus`, `m4a`, `wav`
+- `bitrate`: `auto`, `128k`, `160k`, `192k`, `256k`, `320k`
+- `lyrics`: `true` = buat file `.lrc` bila tersedia
+
+Status job spotDL memuat `completed_tracks` (lagu yang sudah selesai) dan `log` (40 baris terakhir output spotDL).
+Ambil hasilnya dengan endpoint yang sama: `/downloads/{id}/file` untuk satu lagu, `/downloads/{id}/zip` untuk album/playlist.
+
+```bash
+curl -H "X-API-Key: $KEY" -X POST $API/spotify/downloads \
+  -H 'Content-Type: application/json' \
+  -d '{"url":"https://open.spotify.com/album/4aawyAB9vmqN3uQ7FjRGTy"}'
+# tunggu status "finished", lalu:
+curl -H "X-API-Key: $KEY" -OJ $API/downloads/<id>/zip
+```
+
+## Contoh
+
+```bash
+KEY=rahasia; API=http://localhost:8000
+
+# info
+curl -H "X-API-Key: $KEY" "$API/info?url=https://www.youtube.com/watch?v=jNQXAC9IVRw"
+
+# download MP3
+curl -H "X-API-Key: $KEY" -X POST $API/downloads \
+  -H 'Content-Type: application/json' \
+  -d '{"url":"https://www.youtube.com/watch?v=jNQXAC9IVRw","audio_only":true}'
+# -> {"id":"35c240a0aa6e","status":"queued",...}
+
+# cek progres
+curl -H "X-API-Key: $KEY" $API/downloads/35c240a0aa6e
+
+# ambil file setelah status "finished"
+curl -H "X-API-Key: $KEY" -OJ $API/downloads/35c240a0aa6e/file
+```
+
+## Catatan
+
+- Update yt-dlp & spotDL secara berkala (situs sering berubah): `docker compose build --no-cache` atau `pip install -U yt-dlp spotdl`.
+- YouTube kini butuh JavaScript runtime (Deno); sudah ikut terpasang lewat `yt-dlp[default,deno]` di `requirements.txt`.
+- Daftar job disimpan di memori, jadi hilang kalau server restart (file di disk tetap ada sampai dibersihkan manual).
+- Untuk akses publik, pasang di belakang reverse proxy (Nginx/Caddy) dengan HTTPS.

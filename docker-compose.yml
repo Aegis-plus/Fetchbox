@@ -1,0 +1,15 @@
+services:
+  fetchbox:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      API_KEY: "ganti-dengan-key-rahasia"
+      MAX_WORKERS: "2"
+      FILE_TTL_HOURS: "6"
+      # opsional, untuk spotDL pakai Spotify API resmi:
+      # SPOTIFY_CLIENT_ID: ""
+      # SPOTIFY_CLIENT_SECRET: ""
+    volumes:
+      - ./downloads:/data
+    restart: unless-stopped
