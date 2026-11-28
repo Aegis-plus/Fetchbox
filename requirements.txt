@@ -1,4 +1,6 @@
 yt-dlp[default,deno]
+# Dikunci >=4.6: tanpa ini pip bisa memilih spotDL versi lama (3.x) yang rusak,
+# karena spotDL membatasi versi uvicorn/fastapi.
+spotdl>=4.6,<5
 fastapi
 uvicorn[standard]
-spotdl

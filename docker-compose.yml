@@ -1,8 +1,11 @@
 services:
   fetchbox:
-    build: .
+    image: ghcr.io/aegis-plus/fetchbox:latest
+    # Ingin build sendiri dari source? Hapus/komentari baris "image" di atas,
+    # lalu aktifkan baris di bawah dan jalankan: docker compose up -d --build
+    # build: .
     ports:
-      - "8000:8000"
+      - "9000:9000"
     environment:
       API_KEY: "ganti-dengan-key-rahasia"
       MAX_WORKERS: "2"

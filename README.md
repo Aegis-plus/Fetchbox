@@ -1,25 +1,56 @@
 # Fetchbox
 
-REST API untuk download video & audio, dibangun di atas [yt-dlp](https://github.com/yt-dlp/yt-dlp) + [spotDL](https://github.com/spotDL/spotify-downloader) (FastAPI). Dokumentasi interaktif (Swagger) tersedia di `http://SERVER:8000/docs`.
+REST API untuk download video & audio, dibangun di atas [yt-dlp](https://github.com/yt-dlp/yt-dlp) + [spotDL](https://github.com/spotDL/spotify-downloader) (FastAPI). Dokumentasi interaktif (Swagger) tersedia di `http://SERVER:9000/docs`.
 
 ## Jalankan
 
-**Docker (disarankan, ffmpeg sudah termasuk):**
+### 1. Docker image siap pakai (paling mudah)
+
+Image dibangun otomatis oleh GitHub Actions untuk `linux/amd64` dan `linux/arm64`
+(VPS biasa, Raspberry Pi, Oracle ARM, Apple Silicon) dan diperbarui tiap minggu
+dengan yt-dlp & spotDL terbaru.
+
 ```bash
-# edit API_KEY di docker-compose.yml dulu
-docker compose up -d --build
+docker run -d --name fetchbox -p 9000:9000 \
+  -e API_KEY=ganti-dengan-key-rahasia \
+  -v "$(pwd)/downloads:/data" \
+  --restart unless-stopped \
+  ghcr.io/aegis-plus/fetchbox:latest
 ```
 
-**Tanpa Docker** (butuh Python 3.10+ dan ffmpeg):
+Atau dengan Docker Compose (unduh [`docker-compose.yml`](docker-compose.yml), edit `API_KEY`, lalu):
+```bash
+docker compose up -d
+```
+
+Update ke versi terbaru:
+```bash
+docker compose pull && docker compose up -d
+```
+
+Tag yang tersedia: `latest` (branch `main`), `1.2.3` / `1.2` (rilis dari tag git `v1.2.3`), dan `sha-xxxxxxx` (per commit).
+
+### 2. Build sendiri dari source
+
+```bash
+git clone https://github.com/Aegis-plus/Fetchbox.git && cd Fetchbox
+docker build -t fetchbox .
+```
+
+### 3. Tanpa Docker (butuh Python 3.11+, ffmpeg)
+
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-API_KEY=rahasia .venv/bin/uvicorn app:app --host 0.0.0.0 --port 8000
+API_KEY=rahasia .venv/bin/uvicorn app:app --host 0.0.0.0 --port 9000
 ```
+
+Port default **9000**. Untuk Docker, ubah lewat env `PORT` (dan sesuaikan mapping `-p`).
 
 ## Konfigurasi (env)
 
 | Variabel | Default | Keterangan |
 |---|---|---|
+| `PORT` | `9000` | Port HTTP (khusus image Docker) |
 | `API_KEY` | kosong (tanpa auth) | Kirim via header `X-API-Key` atau `?api_key=` |
 | `DOWNLOAD_DIR` | `./downloads` | Folder hasil download |
 | `MAX_WORKERS` | `2` | Jumlah download paralel |
@@ -101,7 +132,7 @@ curl -H "X-API-Key: $KEY" -OJ $API/downloads/<id>/zip
 ## Contoh
 
 ```bash
-KEY=rahasia; API=http://localhost:8000
+KEY=rahasia; API=http://localhost:9000
 
 # info
 curl -H "X-API-Key: $KEY" "$API/info?url=https://www.youtube.com/watch?v=jNQXAC9IVRw"
@@ -121,7 +152,8 @@ curl -H "X-API-Key: $KEY" -OJ $API/downloads/35c240a0aa6e/file
 
 ## Catatan
 
-- Update yt-dlp & spotDL secara berkala (situs sering berubah): `docker compose build --no-cache` atau `pip install -U yt-dlp spotdl`.
+- Update yt-dlp & spotDL secara berkala (situs sering berubah): `docker compose pull && docker compose up -d` (image di-rebuild otomatis tiap Senin), atau `pip install -U yt-dlp spotdl` kalau tanpa Docker.
+- Container berjalan sebagai user non-root (`uid 1000`); folder `downloads/` di host otomatis disesuaikan izinnya.
 - YouTube kini butuh JavaScript runtime (Deno); sudah ikut terpasang lewat `yt-dlp[default,deno]` di `requirements.txt`.
 - Daftar job disimpan di memori, jadi hilang kalau server restart (file di disk tetap ada sampai dibersihkan manual).
 - Untuk akses publik, pasang di belakang reverse proxy (Nginx/Caddy) dengan HTTPS.
